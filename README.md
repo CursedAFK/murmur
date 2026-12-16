@@ -88,6 +88,17 @@ Settings → Shortcuts → KRunner if you miss it.
 - `silence_dbfs` — peak level below which a take is dropped outright.
 - `substitutions` — `[["wrong", "Right"], ...]`, case-insensitive word swaps.
 
+## OSD placement
+
+Plasma puts on-screen-display popups dead center by default (KDE bug 501654),
+which is exactly where you are looking while you dictate. A window rule in
+`~/.config/kwinrulesrc` (`[murmur-osd]`, window types `65536` =
+OnScreenDisplay) forces OSD windows to the top-left at 20,20. It applies to
+all Plasma OSDs (volume, brightness…). Delete the rule to revert.
+
+Verified from KWin's own window list: the OSD window during a take reports
+`plasmashell @20,20 278x40` instead of centered.
+
 ## Build notes
 
 whisper.cpp is built with `-DGGML_VULKAN=ON`; on Arch the Vulkan build needs
