@@ -34,16 +34,14 @@ CONFIG_PATH = Path(os.environ.get("MURMUR_CONFIG", HOME / ".config/murmur/config
 HISTORY = HOME / ".local/state/murmur/history.jsonl"
 
 DEFAULTS = {
-    "engine": "whisper",          # "whisper" (prompt + VAD) or "parakeet" (faster, no prompt)
-    "model": str(HERE / "models" / "ggml-large-v3-turbo-q5_0.bin"),
+    "model": str(HERE / "models" / "ggml-large-v3-turbo.bin"),
     "whisper_cli": str(HERE / "build" / "whisper" / "bin" / "whisper-cli"),
-    "parakeet_cli": str(HERE / "build" / "whisper" / "bin" / "parakeet-cli"),
-    "parakeet_model": str(HERE / "models" / "ggml-parakeet-tdt-0.6b-v3-q8_0.bin"),
+    "vocabulary_file": str(HOME / ".config" / "murmur" / "vocabulary.txt"),
+    "prompt_tail": "",
     "keep_audio": False,
     "audio_dir": str(HOME / ".local" / "state" / "murmur" / "audio"),
     "language": "en",
     "threads": 4,
-    "prompt": "",
     "paste_key": "ctrl+v",
     "terminal_paste_key": "ctrl+shift+v",
     "terminal_classes": [
@@ -420,40 +418,61 @@ def peak_dbfs(wav):
 
 # ----------------------------------------------------------- transcribing ----
 
+def vocab_file(cfg):
+    return Path(cfg.get("vocabulary_file", DEFAULTS["vocabulary_file"]))
+
+
+def load_vocabulary(cfg):
+    p = vocab_file(cfg)
+    if not p.exists():
+        return []
+    words = []
+    for line in p.read_text().splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            words.append(line)
+    return words
+
+
+def save_vocabulary(cfg, words):
+    p = vocab_file(cfg)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("\n".join(words) + ("\n" if words else ""))
+
+
+def build_prompt(cfg):
+    """Whisper's initial prompt: the vocabulary list, then the conditioning phrase."""
+    parts = []
+    vocab = load_vocabulary(cfg)
+    if vocab:
+        parts.append(", ".join(vocab))
+    tail = (cfg.get("prompt_tail") or "").strip()
+    if tail:
+        parts.append(tail)
+    return ". ".join(parts)
+
+
 def transcribe(wav, cfg=None):
     if cfg is None:
         cfg = load_config()
-    if cfg.get("engine", "whisper") == "parakeet":
-        # Parakeet TDT (FastConformer transducer): no prompt, no VAD, very fast.
-        cmd = [
-            cfg["parakeet_cli"],
-            "-m", str(cfg["parakeet_model"]),
-            "-f", str(wav),
-            "-t", str(cfg["threads"]),
-        ]
-        r = subprocess.run(cmd, capture_output=True, text=True)
-        if r.returncode != 0:
-            raise RuntimeError(r.stderr.strip()[-600:] or f"parakeet-cli exited {r.returncode}")
-        lines = [ln.strip() for ln in r.stdout.splitlines() if ln.strip()]
-        text = " ".join(lines)
-    else:
-        extra = []
-        if cfg["prompt"]:
-            extra += ["--prompt", cfg["prompt"]]
-        if cfg.get("use_vad") and Path(cfg.get("vad_model", "")).exists():
-            extra += ["--vad", "-vm", str(cfg["vad_model"])]
-        base = [cfg["whisper_cli"], "-m", str(cfg["model"]), "-f", str(wav),
-                "-nt", "-np", "-l", cfg["language"]]
-        r = subprocess.run(base + ["-t", str(cfg["threads"])] + extra,
+    extra = []
+    prompt = build_prompt(cfg)
+    if prompt:
+        extra += ["--prompt", prompt]
+    if cfg.get("use_vad") and Path(cfg.get("vad_model", "")).exists():
+        extra += ["--vad", "-vm", str(cfg["vad_model"])]
+    base = [cfg["whisper_cli"], "-m", str(cfg["model"]), "-f", str(wav),
+            "-nt", "-np", "-l", cfg["language"]]
+    r = subprocess.run(base + ["-t", str(cfg["threads"])] + extra,
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        # A game or Blender can be sitting on the VRAM: fall back to the CPU.
+        r = subprocess.run(base + ["-ng", "-t", str(os.cpu_count() or 4)] + extra,
                            capture_output=True, text=True)
-        if r.returncode != 0:
-            # A game or Blender can be sitting on the VRAM: fall back to the CPU.
-            r = subprocess.run(base + ["-ng", "-t", str(os.cpu_count() or 4)] + extra,
-                               capture_output=True, text=True)
-        if r.returncode != 0:
-            raise RuntimeError(r.stderr.strip()[-600:] or f"whisper-cli exited {r.returncode}")
-        lines = [ln.strip() for ln in r.stdout.splitlines() if ln.strip()]
-        text = " ".join(lines)
+    if r.returncode != 0:
+        raise RuntimeError(r.stderr.strip()[-600:] or f"whisper-cli exited {r.returncode}")
+    lines = [ln.strip() for ln in r.stdout.splitlines() if ln.strip()]
+    text = " ".join(lines)
     text = re.sub(r"\[[^\]]*\]", " ", text)      # [_BLANK_AUDIO], [SILENCE], ...
     text = re.sub(r"\s+", " ", text).strip()
     for src, dst in cfg.get("substitutions", []):
@@ -562,6 +581,35 @@ def cmd_cancel():
     return 1
 
 
+def cmd_vocab(action, words):
+    cfg = load_config()
+    vocab = load_vocabulary(cfg)
+    if action == "list":
+        for w in vocab:
+            print(w)
+        return 0
+    if action == "add":
+        if not words:
+            print("usage: murmur.py vocab add WORD [WORD ...]", file=sys.stderr)
+            return 1
+        have = {w.lower() for w in vocab}
+        for w in words:
+            w = w.strip()
+            if w and w.lower() not in have:
+                vocab.append(w)
+                have.add(w.lower())
+        save_vocabulary(cfg, vocab)
+        print("; ".join(vocab))
+        return 0
+    if action == "remove":
+        drop = {w.lower() for w in words}
+        vocab = [w for w in vocab if w.lower() not in drop]
+        save_vocabulary(cfg, vocab)
+        print("; ".join(vocab))
+        return 0
+    return 1
+
+
 def cmd_status():
     rec = recording_active()
     pidfile = STATE / "watch.pid"
@@ -579,8 +627,9 @@ def main(argv=None):
         sp.add_parser(name)
     t = sp.add_parser("transcribe")
     t.add_argument("file")
-    c = sp.add_parser("compare")
-    c.add_argument("file")
+    v = sp.add_parser("vocab")
+    v.add_argument("action", nargs="?", default="list", choices=["list", "add", "remove"])
+    v.add_argument("words", nargs="*")
     ps = sp.add_parser("paste")
     ps.add_argument("text", nargs="+")
 
@@ -601,15 +650,8 @@ def main(argv=None):
         text = transcribe(Path(args.file))
         print(text)
         return 0
-    if args.cmd == "compare":
-        cfg = load_config()
-        for engine in ("whisper", "parakeet"):
-            c2 = dict(cfg)
-            c2["engine"] = engine
-            t0 = time.time()
-            text = transcribe(Path(args.file), c2)
-            print(f"[{engine:8}] {time.time() - t0:5.2f}s  {text}")
-        return 0
+    if args.cmd == "vocab":
+        return cmd_vocab(args.action, args.words)
     if args.cmd == "paste":
         cls, terminal, chord = paste(" ".join(args.text))
         print(f"pasted -> {cls or '?'} via {chord}")
