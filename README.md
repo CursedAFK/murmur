@@ -62,20 +62,24 @@ Alt+Space used to be KRunner's. KRunner was moved to Ctrl+Alt+Space (the old
 murmur chord) via `org.kde.kglobalaccel` setShortcut; move it back in System
 Settings → Shortcuts → KRunner if you miss it.
 
-## Engines
+## Vocabulary
 
-`engine = "whisper"` (default) or `"parakeet"`.
+Whisper's initial prompt is built fresh on every take from:
 
-- whisper — whisper.cpp, prompt-conditioned, VAD, the vocabulary prompt does real
-  work here: the decoder is conditioned on that text, so names come out spelled
-  as written in it.
-- parakeet — NVIDIA Parakeet TDT 0.6B v3 via whisper.cpp's own `parakeet-cli`
-  (25 languages, model `models/ggml-parakeet-tdt-0.6b-v3-q8_0.bin`). Around 2x
-  faster per dictation and much faster compute (encode 71 ms vs 159 ms on
-  11 s), no prompt conditioning and no VAD.
-- `murmur.py compare FILE` runs both engines on the same wav and prints timing
-  + text. `keep_audio = true` keeps every dictation wav in
-  `~/.local/state/murmur/audio/` so two engines can be compared on real speech.
+- `~/.config/murmur/vocabulary.txt` — one word or phrase per line (names,
+  project nouns, branch words), joined with `, `
+- plus `prompt_tail` in the config (a conditioning phrase tried on real audio:
+  "The screening table on feat/entities before staging.")
+
+```
+murmur.py vocab                    # list
+murmur.py vocab add Utibe KYC      # append (deduped, case-insensitive)
+murmur.py vocab remove KYC         # drop
+```
+
+Keep the list short — whisper only reads about half its text context (224
+tokens) as prompt; a bloated list dilutes the names. `substitutions` in the
+config is still the last resort for words whisper refuses to get right.
 
 ## Accuracy levers
 
