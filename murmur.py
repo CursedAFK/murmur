@@ -17,6 +17,7 @@ import math
 import os
 import re
 import selectors
+import shutil
 import signal
 import subprocess
 import sys
@@ -33,8 +34,13 @@ CONFIG_PATH = Path(os.environ.get("MURMUR_CONFIG", HOME / ".config/murmur/config
 HISTORY = HOME / ".local/state/murmur/history.jsonl"
 
 DEFAULTS = {
+    "engine": "whisper",          # "whisper" (prompt + VAD) or "parakeet" (faster, no prompt)
     "model": str(HERE / "models" / "ggml-large-v3-turbo-q5_0.bin"),
     "whisper_cli": str(HERE / "build" / "whisper" / "bin" / "whisper-cli"),
+    "parakeet_cli": str(HERE / "build" / "whisper" / "bin" / "parakeet-cli"),
+    "parakeet_model": str(HERE / "models" / "ggml-parakeet-tdt-0.6b-v3-q8_0.bin"),
+    "keep_audio": False,
+    "audio_dir": str(HOME / ".local" / "state" / "murmur" / "audio"),
     "language": "en",
     "threads": 4,
     "prompt": "",
@@ -414,25 +420,40 @@ def peak_dbfs(wav):
 
 # ----------------------------------------------------------- transcribing ----
 
-def transcribe(wav):
-    cfg = load_config()
-    cmd = [
-        cfg["whisper_cli"],
-        "-m", str(cfg["model"]),
-        "-f", str(wav),
-        "-nt", "-np",
-        "-l", cfg["language"],
-        "-t", str(cfg["threads"]),
-    ]
-    if cfg["prompt"]:
-        cmd += ["--prompt", cfg["prompt"]]
-    if cfg.get("use_vad") and Path(cfg.get("vad_model", "")).exists():
-        cmd += ["--vad", "-vm", str(cfg["vad_model"])]
-    r = subprocess.run(cmd, capture_output=True, text=True)
-    if r.returncode != 0:
-        raise RuntimeError(r.stderr.strip()[-600:] or f"whisper-cli exited {r.returncode}")
-    lines = [ln.strip() for ln in r.stdout.splitlines() if ln.strip()]
-    text = " ".join(lines)
+def transcribe(wav, cfg=None):
+    if cfg is None:
+        cfg = load_config()
+    if cfg.get("engine", "whisper") == "parakeet":
+        # Parakeet TDT (FastConformer transducer): no prompt, no VAD, very fast.
+        cmd = [
+            cfg["parakeet_cli"],
+            "-m", str(cfg["parakeet_model"]),
+            "-f", str(wav),
+            "-t", str(cfg["threads"]),
+        ]
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        if r.returncode != 0:
+            raise RuntimeError(r.stderr.strip()[-600:] or f"parakeet-cli exited {r.returncode}")
+        lines = [ln.strip() for ln in r.stdout.splitlines() if ln.strip()]
+        text = " ".join(lines)
+    else:
+        cmd = [
+            cfg["whisper_cli"],
+            "-m", str(cfg["model"]),
+            "-f", str(wav),
+            "-nt", "-np",
+            "-l", cfg["language"],
+            "-t", str(cfg["threads"]),
+        ]
+        if cfg["prompt"]:
+            cmd += ["--prompt", cfg["prompt"]]
+        if cfg.get("use_vad") and Path(cfg.get("vad_model", "")).exists():
+            cmd += ["--vad", "-vm", str(cfg["vad_model"])]
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        if r.returncode != 0:
+            raise RuntimeError(r.stderr.strip()[-600:] or f"whisper-cli exited {r.returncode}")
+        lines = [ln.strip() for ln in r.stdout.splitlines() if ln.strip()]
+        text = " ".join(lines)
     text = re.sub(r"\[[^\]]*\]", " ", text)      # [_BLANK_AUDIO], [SILENCE], ...
     text = re.sub(r"\s+", " ", text).strip()
     for src, dst in cfg.get("substitutions", []):
@@ -506,9 +527,14 @@ def finish_dictation():
             print(f"murmur: silence ({level:.1f} dBFS), nothing pasted", file=sys.stderr)
             return 0
         indicator("Murmur — transcribing…", "view-refresh")
-        text = transcribe(wav)
+        text = transcribe(wav, cfg)
     finally:
-        wav.unlink(missing_ok=True)
+        if cfg.get("keep_audio"):
+            adir = Path(cfg["audio_dir"])
+            adir.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(wav), str(adir / (time.strftime("%Y%m%d-%H%M%S") + "-" + wav.name)))
+        else:
+            wav.unlink(missing_ok=True)
     if not text:
         indicator("Murmur — silence, nothing pasted", "dialog-information", 2000)
         print("murmur: silence, nothing pasted", file=sys.stderr)
@@ -553,6 +579,8 @@ def main(argv=None):
         sp.add_parser(name)
     t = sp.add_parser("transcribe")
     t.add_argument("file")
+    c = sp.add_parser("compare")
+    c.add_argument("file")
     ps = sp.add_parser("paste")
     ps.add_argument("text", nargs="+")
 
@@ -572,6 +600,15 @@ def main(argv=None):
     if args.cmd == "transcribe":
         text = transcribe(Path(args.file))
         print(text)
+        return 0
+    if args.cmd == "compare":
+        cfg = load_config()
+        for engine in ("whisper", "parakeet"):
+            c2 = dict(cfg)
+            c2["engine"] = engine
+            t0 = time.time()
+            text = transcribe(Path(args.file), c2)
+            print(f"[{engine:8}] {time.time() - t0:5.2f}s  {text}")
         return 0
     if args.cmd == "paste":
         cls, terminal, chord = paste(" ".join(args.text))

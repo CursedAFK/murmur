@@ -62,6 +62,21 @@ Alt+Space used to be KRunner's. KRunner was moved to Ctrl+Alt+Space (the old
 murmur chord) via `org.kde.kglobalaccel` setShortcut; move it back in System
 Settings → Shortcuts → KRunner if you miss it.
 
+## Engines
+
+`engine = "whisper"` (default) or `"parakeet"`.
+
+- whisper — whisper.cpp, prompt-conditioned, VAD, the vocabulary prompt does real
+  work here: the decoder is conditioned on that text, so names come out spelled
+  as written in it.
+- parakeet — NVIDIA Parakeet TDT 0.6B v3 via whisper.cpp's own `parakeet-cli`
+  (25 languages, model `models/ggml-parakeet-tdt-0.6b-v3-q8_0.bin`). Around 2x
+  faster per dictation and much faster compute (encode 71 ms vs 159 ms on
+  11 s), no prompt conditioning and no VAD.
+- `murmur.py compare FILE` runs both engines on the same wav and prints timing
+  + text. `keep_audio = true` keeps every dictation wav in
+  `~/.local/state/murmur/audio/` so two engines can be compared on real speech.
+
 ## Accuracy levers
 
 - `model` — `ggml-large-v3-turbo-q5_0` is the fast one. The f16 build
