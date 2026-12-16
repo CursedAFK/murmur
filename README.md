@@ -1,14 +1,19 @@
 # murmur
 
-Local dictation for KDE Plasma on Wayland. Press **Ctrl+Alt+Space**, speak,
-press it again — the text is pasted into whatever window has focus.
+Local dictation for KDE Plasma on Wayland. **Hold** Ctrl+Alt+Space, speak, let
+go — push-to-talk. Or tap it to start and tap again to stop. Either way the
+text is pasted into whatever window has focus, and a notification in the
+corner tells you what state it's in (● listening… → transcribing… → pasted).
 
 ## How it works
 
 - **record** — `ffmpeg` captures the default PipeWire source to a 16 kHz mono wav.
 - **transcribe** — `whisper-cli` from whisper.cpp, built with Vulkan, running
-  `ggml-large-v3-turbo-q5_0`. The initial prompt carries project vocabulary so
-  names like *Pius*, *Utibe*, *screening* come out spelled right.
+  `ggml-large-v3-turbo-q5_0`. Silero VAD trims silence, a peak-level gate drops
+  noise-only takes (no hallucinated "Thank you."), and the initial prompt
+  carries project vocabulary so names like *Pius*, *Utibe*, *screening* come
+  out spelled right. `substitutions` in the config is the last resort for
+  words the prompt can't fix.
 - **paste** — `wl-copy` puts the text on the clipboard, then `ydotool` sends
   Ctrl+V through `/dev/uinput`. Terminal windows (herdr, konsole, ghostty, …)
   get Ctrl+Shift+V instead.
@@ -16,7 +21,9 @@ press it again — the text is pasted into whatever window has focus.
   - loads `kwin-active.js` as a KWin script and listens for the focused window's
     `resourceClass` (via a D-Bus probe, captured with `dbus-monitor`);
   - registers the `murmur` component with KWin's `org.kde.kglobalaccel` and
-    listens for `globalShortcutPressed` on `/component/murmur`.
+    listens for `globalShortcutPressed` / `globalShortcutReleased` on
+    `/component/murmur`, doing hold-to-talk or tap-toggle depending on how
+    long the chord was held (`hold_threshold_ms`, 350 ms).
 
 Started at login by `~/.config/autostart/murmur-watch.desktop`.
 
@@ -47,6 +54,17 @@ murmur.py paste TEXT   clipboard + paste chord into the focused window
 
 Change the shortcut in System Settings → Shortcuts → Murmur → Toggle dictation
 (it is stored in `~/.config/kglobalshortcutsrc` under `[murmur]`).
+
+## Accuracy levers
+
+- `model` — `ggml-large-v3-turbo-q5_0` is the fast one. The f16 build
+  (`ggml-large-v3-turbo.bin`) is the same model with no quantization loss.
+- `prompt` — whisper's initial prompt is conditioning, not instruction: names
+  and spellings you put there come out right more often. Keep it under
+  ~200 tokens.
+- `use_vad` + `vad_model` — Silero VAD in whisper.cpp trims silence.
+- `silence_dbfs` — peak level below which a take is dropped outright.
+- `substitutions` — `[["wrong", "Right"], ...]`, case-insensitive word swaps.
 
 ## Build notes
 
