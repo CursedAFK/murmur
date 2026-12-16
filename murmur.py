@@ -437,19 +437,19 @@ def transcribe(wav, cfg=None):
         lines = [ln.strip() for ln in r.stdout.splitlines() if ln.strip()]
         text = " ".join(lines)
     else:
-        cmd = [
-            cfg["whisper_cli"],
-            "-m", str(cfg["model"]),
-            "-f", str(wav),
-            "-nt", "-np",
-            "-l", cfg["language"],
-            "-t", str(cfg["threads"]),
-        ]
+        extra = []
         if cfg["prompt"]:
-            cmd += ["--prompt", cfg["prompt"]]
+            extra += ["--prompt", cfg["prompt"]]
         if cfg.get("use_vad") and Path(cfg.get("vad_model", "")).exists():
-            cmd += ["--vad", "-vm", str(cfg["vad_model"])]
-        r = subprocess.run(cmd, capture_output=True, text=True)
+            extra += ["--vad", "-vm", str(cfg["vad_model"])]
+        base = [cfg["whisper_cli"], "-m", str(cfg["model"]), "-f", str(wav),
+                "-nt", "-np", "-l", cfg["language"]]
+        r = subprocess.run(base + ["-t", str(cfg["threads"])] + extra,
+                           capture_output=True, text=True)
+        if r.returncode != 0:
+            # A game or Blender can be sitting on the VRAM: fall back to the CPU.
+            r = subprocess.run(base + ["-ng", "-t", str(os.cpu_count() or 4)] + extra,
+                               capture_output=True, text=True)
         if r.returncode != 0:
             raise RuntimeError(r.stderr.strip()[-600:] or f"whisper-cli exited {r.returncode}")
         lines = [ln.strip() for ln in r.stdout.splitlines() if ln.strip()]
