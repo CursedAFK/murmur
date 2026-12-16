@@ -1,9 +1,11 @@
 # murmur
 
-Local dictation for KDE Plasma on Wayland. **Hold** Ctrl+Alt+Space, speak, let
-go — push-to-talk. Or tap it to start and tap again to stop. Either way the
-text is pasted into whatever window has focus, and a notification in the
-corner tells you what state it's in (● listening… → transcribing… → pasted).
+Local dictation for KDE Plasma on Wayland. **Hold** Alt+Space, speak, let go —
+push-to-talk. Or tap it to start and tap again to stop. Either way the text is
+pasted into whatever window has focus, and Plasma's OSD (the volume-style
+popup) says what state it's in: ● Murmur — listening 3s → transcribing… →
+pasted. The OSD is re-shown every 0.9 s while the mic is hot so it never fades
+mid-take.
 
 ## How it works
 
@@ -23,7 +25,8 @@ corner tells you what state it's in (● listening… → transcribing… → pa
   - registers the `murmur` component with KWin's `org.kde.kglobalaccel` and
     listens for `globalShortcutPressed` / `globalShortcutReleased` on
     `/component/murmur`, doing hold-to-talk or tap-toggle depending on how
-    long the chord was held (`hold_threshold_ms`, 350 ms).
+    long the chord was held (`hold_threshold_ms`, 350 ms);
+  - keeps the Plasma OSD refreshed while recording.
 
 Started at login by `~/.config/autostart/murmur-watch.desktop`.
 
@@ -54,6 +57,10 @@ murmur.py paste TEXT   clipboard + paste chord into the focused window
 
 Change the shortcut in System Settings → Shortcuts → Murmur → Toggle dictation
 (it is stored in `~/.config/kglobalshortcutsrc` under `[murmur]`).
+
+Alt+Space used to be KRunner's. KRunner was moved to Ctrl+Alt+Space (the old
+murmur chord) via `org.kde.kglobalaccel` setShortcut; move it back in System
+Settings → Shortcuts → KRunner if you miss it.
 
 ## Accuracy levers
 

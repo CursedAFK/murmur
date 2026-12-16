@@ -160,6 +160,20 @@ def notify(body, summary="Murmur", icon="audio-input-microphone", timeout_ms=0):
         pass
 
 
+def indicator(text, icon="audio-input-microphone", fallback_timeout_ms=0):
+    """Plasma OSD (the volume-style popup) first, notification if there is no OSD."""
+    try:
+        r = subprocess.run(
+            ["qdbus6", "org.kde.plasmashell", "/org/kde/osdService",
+             "org.kde.osdService.showText", icon, text],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
+        if r.returncode == 0:
+            return
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        pass
+    notify(text, icon=icon, timeout_ms=fallback_timeout_ms)
+
+
 # ---------------------------------------------------------------- watch ----
 
 def ensure_kwin_script():
@@ -262,8 +276,9 @@ def cmd_watch():
         elif "member=globalShortcutReleased" in line:
             on_release()
 
+    next_osd = 0.0
     while True:
-        for key, _ in sel.select():
+        for key, _ in sel.select(timeout=0.25):
             chunk = os.read(key.fileobj.fileno(), 4096)
             if not chunk:
                 sel.unregister(key.fileobj)
@@ -272,6 +287,12 @@ def cmd_watch():
             while "\n" in bufs[key.data]:
                 line, bufs[key.data] = bufs[key.data].split("\n", 1)
                 handle(key.data, line)
+        # plasma's OSD fades after a second; refresh it while the mic is hot
+        rec = recording_active()
+        if rec and time.time() >= next_osd:
+            elapsed = int(time.time() - rec.get("started", time.time()))
+            indicator(f"● Murmur — listening  {elapsed}s", "audio-input-microphone")
+            next_osd = time.time() + 0.9
     return 0
 
 
@@ -327,7 +348,7 @@ def start_recording():
     )
     rec_path().write_text(json.dumps(
         {"pid": proc.pid, "wav": str(wav), "started": time.time()}))
-    notify("● listening…", icon="audio-input-microphone", timeout_ms=0)
+    indicator("● Murmur — listening", "audio-input-microphone")
 
 
 def stop_recording():
@@ -475,26 +496,26 @@ def finish_dictation():
     cfg = load_config()
     wav = stop_recording()
     if not wav:
-        notify("nothing recorded", icon="dialog-warning", timeout_ms=2000)
+        indicator("Murmur — nothing recorded", "dialog-warning", 2000)
         print("murmur: nothing recorded", file=sys.stderr)
         return 1
     try:
         level = peak_dbfs(wav)
         if level < cfg.get("silence_dbfs", -32):
-            notify(f"silence — nothing pasted", icon="dialog-information", timeout_ms=2000)
+            indicator("Murmur — silence, nothing pasted", "dialog-information", 2000)
             print(f"murmur: silence ({level:.1f} dBFS), nothing pasted", file=sys.stderr)
             return 0
-        notify("transcribing…", icon="view-refresh", timeout_ms=0)
+        indicator("Murmur — transcribing…", "view-refresh")
         text = transcribe(wav)
     finally:
         wav.unlink(missing_ok=True)
     if not text:
-        notify("silence — nothing pasted", icon="dialog-information", timeout_ms=2000)
+        indicator("Murmur — silence, nothing pasted", "dialog-information", 2000)
         print("murmur: silence, nothing pasted", file=sys.stderr)
         return 0
     cls, terminal, chord = paste(text)
     log_history(text, cls, pasted=True)
-    notify("pasted", icon="dialog-ok-apply", timeout_ms=1200)
+    indicator("Murmur — pasted", "dialog-ok-apply", 1200)
     print(f"{text}  [-> {cls or '?'} via {chord}]")
     return 0
 
