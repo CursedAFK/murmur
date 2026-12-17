@@ -42,6 +42,7 @@ DEFAULTS = {
     "audio_dir": str(HOME / ".local" / "state" / "murmur" / "audio"),
     "language": "en",
     "threads": 4,
+    "beam_size": 0,          # 0 = whisper-cli default (5); 8 won one negation flip in testing
     "paste_key": "ctrl+v",
     "terminal_paste_key": "ctrl+shift+v",
     "terminal_classes": [
@@ -461,6 +462,8 @@ def transcribe(wav, cfg=None):
         extra += ["--prompt", prompt]
     if cfg.get("use_vad") and Path(cfg.get("vad_model", "")).exists():
         extra += ["--vad", "-vm", str(cfg["vad_model"])]
+    if int(cfg.get("beam_size", 0) or 0) > 0:
+        extra += ["-bs", str(cfg["beam_size"])]
     base = [cfg["whisper_cli"], "-m", str(cfg["model"]), "-f", str(wav),
             "-nt", "-np", "-l", cfg["language"]]
     r = subprocess.run(base + ["-t", str(cfg["threads"])] + extra,

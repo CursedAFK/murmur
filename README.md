@@ -83,11 +83,18 @@ config is still the last resort for words whisper refuses to get right.
 
 ## Accuracy levers
 
-- `model` — `ggml-large-v3-turbo-q5_0` is the fast one. The f16 build
-  (`ggml-large-v3-turbo.bin`) is the same model with no quantization loss.
+- `model` — `ggml-large-v3.bin` (full 3.1 GB f16) is the default: ~3.2 s for
+  a 10 s take vs ~1.7 s for `ggml-large-v3-turbo.bin`, and it heard names,
+  "murmur", "modal", "repo", "Q5" and "CursedAFK" better across the kept
+  wavs. Turbo stays on disk for speed when the GPU is busy.
+- `beam_size` — 0 = whisper-cli default (5). 8 fixed a "now / not" flip on
+  large-v3 in testing; costs nothing noticeable.
 - `prompt` — whisper's initial prompt is conditioning, not instruction: names
-  and spellings you put there come out right more often. Keep it under
-  ~200 tokens.
+  and spellings you put there come out right more often. Put them in a short
+  *usage sentence* in `prompt_tail`, not just the comma list — a bare
+  "murmur" in the vocabulary line got ignored ("the moments we created"),
+  "the murmur tool pastes dictated text" came out right on the same take.
+  Keep the whole prompt under ~200 tokens.
 - `use_vad` + `vad_model` — Silero VAD in whisper.cpp trims silence.
 - `silence_dbfs` — peak level below which a take is dropped outright.
 - `substitutions` — `[["wrong", "Right"], ...]`, case-insensitive word swaps.
