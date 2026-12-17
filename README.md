@@ -94,14 +94,15 @@ config is still the last resort for words whisper refuses to get right.
 
 ## OSD placement
 
-Plasma puts on-screen-display popups dead center by default (KDE bug 501654),
-which is exactly where you are looking while you dictate. A window rule in
-`~/.config/kwinrulesrc` (`[murmur-osd]`, window types `65536` =
-OnScreenDisplay) forces OSD windows to the top-left at 20,20. It applies to
-all Plasma OSDs (volume, brightness…). Delete the rule to revert.
+murmur uses Plasma's shared OSD service (`org.kde.osdService.showText`), so the
+indicator sits wherever Plasma puts OSD popups — centered on screen by default.
+No window rule ships with murmur.
 
-Verified from KWin's own window list: the OSD window during a take reports
-`plasmashell @20,20 278x40` instead of centered.
+If you ever want OSDs out of the way, a KWin window rule in
+`~/.config/kwinrulesrc` matching window type `65536` (OnScreenDisplay) will
+move them — but it applies to all Plasma OSDs (volume, brightness…), not just
+murmur. An earlier `[murmur-osd]` rule pinned OSDs to 20,20 and was removed
+because it dragged every popup, volume included, to the top-left.
 
 ## Build notes
 
